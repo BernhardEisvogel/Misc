@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sequential Testing Failure</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #0a0a0f;
+    --surface:   #111118;
+    --border:    #1e1e2e;
+    --accent:    #ff3c5f;
+    --accent2:   #3cf0c5;
+    --warn:      #ffb347;
+    --text:      #e8e8f0;
+    --dim:       #6b6b80;
+    --bar-fp:    #ff3c5f;
+    --bar-ok:    #2a2a3e;
+    --bar-hover: #ff6b85;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Grid noise overlay ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(255,60,95,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,60,95,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .page { position: relative; z-index: 1; max-width: 960px; margin: 0 auto; padding: 48px 24px 80px; }
+
+  /* ── Header ── */
+  header { margin-bottom: 48px; }
+  .eyebrow {
+    font-size: 11px; letter-spacing: 0.25em; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 12px;
+  }
+  h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(28px, 5vw, 52px);
+    font-weight: 800;
+    line-height: 1.05;
+    margin-bottom: 16px;
+  }
+  h1 span { color: var(--accent); }
+  .subtitle {
+    color: var(--dim); font-size: 13px; line-height: 1.7; max-width: 560px;
+  }
+
+  /* ── Controls ── */
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 24px;
+    margin-bottom: 32px;
+  }
+  .control-group label {
+    display: block; font-size: 10px; letter-spacing: 0.15em;
+    text-transform: uppercase; color: var(--dim); margin-bottom: 8px;
+  }
+  .control-group input[type=range] {
+    width: 100%; accent-color: var(--accent); cursor: pointer;
+  }
+  .control-group .val {
+    font-size: 18px; font-weight: 700; color: var(--accent2);
+    margin-top: 4px;
+  }
+
+  /* ── Run button ── */
+  .run-row { display: flex; gap: 16px; align-items: center; margin-bottom: 40px; }
+  button#runBtn {
+    font-family: 'Space Mono', monospace;
+    font-size: 13px; font-weight: 700;
+    letter-spacing: 0.1em; text-transform: uppercase;
+    background: var(--accent); color: #fff;
+    border: none; border-radius: 3px;
+    padding: 14px 32px; cursor: pointer;
+    transition: background 0.15s, transform 0.1s;
+  }
+  button#runBtn:hover { background: #ff6b85; }
+  button#runBtn:active { transform: scale(0.97); }
+  button#runBtn:disabled { background: #3a2030; color: var(--dim); cursor: not-allowed; }
+
+  .progress-wrap {
+    flex: 1; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden;
+  }
+  .progress-bar {
+    height: 100%; width: 0%; background: var(--accent);
+    transition: width 0.1s linear;
+    border-radius: 3px;
+  }
+
+  /* ── Stats banner ── */
+  .stats-banner {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 2px; margin-bottom: 40px;
+    border: 1px solid var(--border);
+    border-radius: 4px; overflow: hidden;
+  }
+  .stat-box {
+    background: var(--surface);
+    padding: 20px; transition: background 0.2s;
+  }
+  .stat-box .s-label { font-size: 10px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
+  .stat-box .s-val   { font-family: 'Syne', sans-serif; font-size: 32px; font-weight: 800; line-height: 1; }
+  .stat-box.highlight .s-val { color: var(--accent); }
+  .stat-box.good     .s-val  { color: var(--accent2); }
+
+  /* ── Chart ── */
+  .chart-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 24px 24px 16px;
+    margin-bottom: 32px;
+  }
+  .chart-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 20px; }
+  .chart-title  { font-family: 'Syne', sans-serif; font-size: 15px; font-weight: 700; }
+  .chart-sub    { font-size: 11px; color: var(--dim); }
+
+  canvas#histCanvas { width: 100%; display: block; cursor: crosshair; }
+
+  .legend { display: flex; gap: 20px; margin-top: 12px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
+  .legend-dot  { width: 10px; height: 10px; border-radius: 2px; }
+
+  /* ── Explainer cards ── */
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 32px; }
+  @media (max-width: 600px) { .cards { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 4px; padding: 20px;
+  }
+  .card h3 { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+  .card h3 .tag {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px; background: var(--accent); color: #fff;
+    padding: 2px 6px; border-radius: 2px; margin-right: 8px; vertical-align: middle;
+  }
+  .card h3 .tag.good { background: var(--accent2); color: #0a0a0f; }
+  .card p { font-size: 12px; color: var(--dim); line-height: 1.7; }
+
+  /* ── Tooltip ── */
+  #tooltip {
+    position: fixed; pointer-events: none;
+    background: #1e1e2e; border: 1px solid var(--accent);
+    border-radius: 3px; padding: 8px 12px;
+    font-size: 12px; line-height: 1.6;
+    opacity: 0; transition: opacity 0.1s;
+    z-index: 99;
+  }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <p class="eyebrow">Statistics · A/B Testing · Type I Error</p>
+    <h1>The <span>Peeking Problem</span><br>in Sequential Testing</h1>
+    <p class="subtitle">
+      When you check p-values repeatedly and stop the moment p&nbsp;&lt;&nbsp;0.05,
+      you inflate your false-positive rate far above the nominal α — even when
+      the null hypothesis is completely true.
+    </p>
+  </header>
+
+  <div class="controls">
+    <div class="control-group">
+      <label>Experiments</label>
+      <input type="range" id="numExp" min="500" max="10000" step="500" value="3000">
+      <div class="val" id="numExpVal">3000</div>
+    </div>
+    <div class="control-group">
+      <label>Max Sample Size</label>
+      <input type="range" id="maxSamp" min="500" max="10000" step="500" value="3000">
+      <div class="val" id="maxSampVal">3000</div>
+    </div>
+    <div class="control-group">
+      <label>Check Every n</label>
+      <input type="range" id="checkEvery" min="10" max="200" step="10" value="50">
+      <div class="val" id="checkEveryVal">50</div>
+    </div>
+    <div class="control-group">
+      <label>True Conv. Rate</label>
+      <input type="range" id="trueRate" min="0.05" max="0.5" step="0.01" value="0.2">
+      <div class="val" id="trueRateVal">0.20</div>
+    </div>
+    <div class="control-group">
+      <label>Alpha (α)</label>
+      <input type="range" id="alpha" min="0.01" max="0.1" step="0.005" value="0.05">
+      <div class="val" id="alphaVal">0.050</div>
+    </div>
+  </div>
+
+  <div class="run-row">
+    <button id="runBtn">▶ Run Simulation</button>
+    <div class="progress-wrap"><div class="progress-bar" id="progressBar"></div></div>
+  </div>
+
+  <div class="stats-banner">
+    <div class="stat-box highlight">
+      <div class="s-label">Observed False Positive Rate</div>
+      <div class="s-val" id="statFPR">—</div>
+    </div>
+    <div class="stat-box good">
+      <div class="s-label">Nominal α (what it should be)</div>
+      <div class="s-val" id="statAlpha">0.05</div>
+    </div>
+    <div class="stat-box">
+      <div class="s-label">Total Experiments</div>
+      <div class="s-val" id="statN">—</div>
+    </div>
+    <div class="stat-box">
+      <div class="s-label">False Positives</div>
+      <div class="s-val" id="statFP">—</div>
+    </div>
+    <div class="stat-box">
+      <div class="s-label">Avg Stop Point</div>
+      <div class="s-val" id="statAvgStop">—</div>
+    </div>
+    <div class="stat-box">
+      <div class="s-label">Peek Count</div>
+      <div class="s-val" id="statPeeks">—</div>
+    </div>
+  </div>
+
+  <div class="chart-wrap">
+    <div class="chart-header">
+      <div>
+        <div class="chart-title">Stopping Distribution</div>
+        <div class="chart-sub">Where experiments declared significance (hover bars for details)</div>
+      </div>
+    </div>
+    <canvas id="histCanvas" height="280"></canvas>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:var(--bar-fp)"></div>Stopped early (false positive)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#2a3550)"></div>Ran to max samples</div>
+    </div>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <h3><span class="tag">WHY</span> This Happens</h3>
+      <p>Each peek is a fresh opportunity to get unlucky. With 60 peeks, you're essentially running 60 tests.
+         The probability of <em>at least one</em> false alarm grows with each look, roughly following
+         1 − (1 − α)<sup>peeks</sup>.</p>
+    </div>
+    <div class="card">
+      <h3><span class="tag good">FIX</span> How to Avoid It</h3>
+      <p>Pre-register your sample size and test <strong>once</strong> at the end.
+         Alternatively, use sequential methods designed for peeking:
+         <strong>Sequential Probability Ratio Test (SPRT)</strong>,
+         <strong>always-valid p-values</strong>, or
+         <strong>Bayesian A/B testing</strong> with proper stopping rules.</p>
+    </div>
+  </div>
+
+</div>
+
+<div id="tooltip"></div>
+
+<script>
+// ── Sliders ──────────────────────────────────────────────────────────────────
+const sliders = [
+  { id: 'numExp',     valId: 'numExpVal',    fmt: v => Math.round(v).toLocaleString() },
+  { id: 'maxSamp',    valId: 'maxSampVal',   fmt: v => Math.round(v).toLocaleString() },
+  { id: 'checkEvery', valId: 'checkEveryVal',fmt: v => Math.round(v) },
+  { id: 'trueRate',   valId: 'trueRateVal',  fmt: v => parseFloat(v).toFixed(2) },
+  { id: 'alpha',      valId: 'alphaVal',     fmt: v => parseFloat(v).toFixed(3) },
+];
+sliders.forEach(({ id, valId, fmt }) => {
+  const el  = document.getElementById(id);
+  const out = document.getElementById(valId);
+  out.textContent = fmt(el.value);
+  el.addEventListener('input', () => { out.textContent = fmt(el.value); });
+});
+
+// ── Normal CDF (Abramowitz & Stegun approximation) ───────────────────────────
+function normCDF(z) {
+  const a1=0.254829592, a2=-0.284496736, a3=1.421413741,
+        a4=-1.453152027, a5=1.061405429, p=0.3275911;
+  const sign = z < 0 ? -1 : 1;
+  z = Math.abs(z) / Math.sqrt(2);
+  const t = 1 / (1 + p * z);
+  const y = 1 - (((((a5*t+a4)*t)+a3)*t+a2)*t+a1)*t*Math.exp(-z*z);
+  return 0.5 * (1 + sign * y);
+}
+
+function pValue(cs, cn, ts, tn) {
+  const p1 = cs / cn, p2 = ts / tn;
+  const pooled = (cs + ts) / (cn + tn);
+  const se = Math.sqrt(pooled * (1 - pooled) * (1/cn + 1/tn));
+  if (se === 0) return 1;
+  const z = (p2 - p1) / se;
+  return 2 * (1 - normCDF(Math.abs(z)));
+}
+
+// ── Simulation (chunked to keep UI responsive) ───────────────────────────────
+let simResults = null;
+
+function runSimulation() {
+  const NUM  = +document.getElementById('numExp').value;
+  const MAX  = +document.getElementById('maxSamp').value;
+  const STEP = +document.getElementById('checkEvery').value;
+  const RATE = +document.getElementById('trueRate').value;
+  const ALPHA= +document.getElementById('alpha').value;
+
+  document.getElementById('runBtn').disabled = true;
+  document.getElementById('progressBar').style.width = '0%';
+
+  let exp = 0;
+  let falsePositives = 0;
+  const stoppingPoints = [];
+  const CHUNK = 100;
+  const peeksPerExp = Math.floor(MAX / STEP);
+
+  document.getElementById('statAlpha').textContent = ALPHA.toFixed(3);
+
+  function processChunk() {
+    const end = Math.min(exp + CHUNK, NUM);
+    for (; exp < end; exp++) {
+      let cs = 0, ts = 0, found = false;
+      for (let n = STEP; n <= MAX; n += STEP) {
+        cs += binomial(STEP, RATE);
+        ts += binomial(STEP, RATE);
+        if (pValue(cs, n, ts, n) < ALPHA) {
+          falsePositives++;
+          stoppingPoints.push(n);
+          found = true;
+          break;
+        }
+      }
+      if (!found) stoppingPoints.push(MAX);
+    }
+    const pct = (exp / NUM * 100).toFixed(1);
+    document.getElementById('progressBar').style.width = pct + '%';
+
+    if (exp < NUM) {
+      setTimeout(processChunk, 0);
+    } else {
+      finalize(NUM, ALPHA, falsePositives, stoppingPoints, MAX, peeksPerExp);
+    }
+  }
+  setTimeout(processChunk, 0);
+}
+
+// Fast binomial sample via normal approximation for large n, exact for small n
+function binomial(n, p) {
+  if (n < 30) {
+    let k = 0;
+    for (let i = 0; i < n; i++) if (Math.random() < p) k++;
+    return k;
+  }
+  // Normal approximation
+  const mu = n * p, sigma = Math.sqrt(n * p * (1 - p));
+  return Math.max(0, Math.min(n, Math.round(mu + sigma * randn())));
+}
+
+// Box-Muller
+function randn() {
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+function finalize(NUM, ALPHA, fp, stops, MAX, peeks) {
+  simResults = { NUM, ALPHA, fp, stops, MAX, peeks };
+  const fpr = fp / NUM;
+  const avgStop = stops.reduce((a,b)=>a+b,0)/stops.length;
+
+  document.getElementById('statFPR').textContent     = (fpr * 100).toFixed(1) + '%';
+  document.getElementById('statN').textContent       = NUM.toLocaleString();
+  document.getElementById('statFP').textContent      = fp.toLocaleString();
+  document.getElementById('statAvgStop').textContent = Math.round(avgStop).toLocaleString();
+  document.getElementById('statPeeks').textContent   = peeks;
+
+  // Colour the FPR stat depending on how bad it is
+  const fprBox = document.querySelector('.stat-box.highlight .s-val');
+  fprBox.style.color = fpr > ALPHA * 1.5 ? 'var(--accent)' : 'var(--warn)';
+
+  drawHistogram(stops, MAX, fp / stops.length);
+
+  document.getElementById('progressBar').style.width = '100%';
+  document.getElementById('runBtn').disabled = false;
+}
+
+// ── Histogram ─────────────────────────────────────────────────────────────────
+let histData = null;
+
+function drawHistogram(stops, MAX, fpRate) {
+  const canvas = document.getElementById('histCanvas');
+  const W = canvas.parentElement.clientWidth - 48;
+  const H = 280;
+  canvas.width  = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  const BINS = 30;
+  const binW  = MAX / BINS;
+  const counts = new Array(BINS).fill(0);
+  const fpCounts = new Array(BINS).fill(0);
+
+  stops.forEach(s => {
+    const idx = Math.min(Math.floor(s / binW), BINS - 1);
+    counts[idx]++;
+    if (s < MAX) fpCounts[idx]++;
+  });
+
+  const maxCount = Math.max(...counts);
+  const PAD = { top: 20, right: 20, bottom: 50, left: 55 };
+  const cW = W - PAD.left - PAD.right;
+  const cH = H - PAD.top  - PAD.bottom;
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#111118';
+  ctx.fillRect(0, 0, W, H);
+
+  // Grid lines
+  ctx.strokeStyle = '#1e1e2e';
+  ctx.lineWidth   = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = PAD.top + (cH / 4) * i;
+    ctx.beginPath(); ctx.moveTo(PAD.left, y); ctx.lineTo(PAD.left + cW, y); ctx.stroke();
+    const label = Math.round(maxCount * (1 - i/4));
+    ctx.fillStyle = '#6b6b80';
+    ctx.font = '10px Space Mono, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(label.toLocaleString(), PAD.left - 8, y + 4);
+  }
+
+  // Bars
+  const barW = cW / BINS;
+  histData = [];
+
+  for (let i = 0; i < BINS; i++) {
+    const x      = PAD.left + i * barW;
+    const barH   = counts[i] > 0 ? (counts[i] / maxCount) * cH : 0;
+    const y      = PAD.top + cH - barH;
+    const isFP   = fpCounts[i] > counts[i] * 0.1;
+    const isLast = i === BINS - 1;
+
+    // "ran to end" bars (last bucket or mostly non-FP)
+    ctx.fillStyle = isLast ? '#2a3550' : (isFP ? '#ff3c5f' : '#2a3550');
+    ctx.fillRect(x + 1, y, barW - 2, barH);
+
+    // Top highlight
+    if (counts[i] > 0) {
+      ctx.fillStyle = isLast ? '#3a4570' : (isFP ? '#ff6b85' : '#3a4570');
+      ctx.fillRect(x + 1, y, barW - 2, 3);
+    }
+
+    histData.push({ x, y: y - 4, barH, count: counts[i], fpCount: fpCounts[i],
+                    lo: i * binW, hi: (i+1) * binW, barW });
+  }
+
+  // X-axis labels
+  ctx.fillStyle = '#6b6b80';
+  ctx.font = '10px Space Mono, monospace';
+  ctx.textAlign = 'center';
+  for (let i = 0; i <= 6; i++) {
+    const val = Math.round(MAX * i / 6);
+    const x   = PAD.left + (val / MAX) * cW;
+    ctx.fillText(val.toLocaleString(), x, H - PAD.bottom + 18);
+  }
+
+  // Axis labels
+  ctx.fillStyle = '#6b6b80';
+  ctx.font = '11px Space Mono, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('Sample size at stopping point', PAD.left + cW / 2, H - 6);
+
+  ctx.save();
+  ctx.translate(14, PAD.top + cH / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = 'center';
+  ctx.fillText('Experiments', 0, 0);
+  ctx.restore();
+
+  // Alpha label at top
+  ctx.fillStyle = 'rgba(255,60,95,0.6)';
+  ctx.font = '10px Space Mono, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`FPR = ${(fpRate*100).toFixed(1)}%  (expected ${(simResults.ALPHA*100).toFixed(1)}%)`,
+               PAD.left + 4, PAD.top + 14);
+}
+
+// ── Tooltip on hover ─────────────────────────────────────────────────────────
+const canvas  = document.getElementById('histCanvas');
+const tooltip = document.getElementById('tooltip');
+
+canvas.addEventListener('mousemove', e => {
+  if (!histData) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+  const my = (e.clientY - rect.top)  * (canvas.height / rect.height);
+
+  let found = null;
+  for (const b of histData) {
+    if (mx >= b.x && mx < b.x + b.barW && my >= b.y - b.barH) {
+      found = b; break;
+    }
+  }
+  if (found) {
+    tooltip.style.opacity = '1';
+    tooltip.style.left    = (e.clientX + 12) + 'px';
+    tooltip.style.top     = (e.clientY - 40) + 'px';
+    const pct = found.count > 0 ? (found.fpCount / found.count * 100).toFixed(0) : 0;
+    tooltip.innerHTML =
+      `<strong>n = ${Math.round(found.lo)}–${Math.round(found.hi)}</strong><br>` +
+      `Experiments: ${found.count.toLocaleString()}<br>` +
+      `False positives: ${found.fpCount.toLocaleString()} (${pct}%)`;
+  } else {
+    tooltip.style.opacity = '0';
+  }
+});
+canvas.addEventListener('mouseleave', () => { tooltip.style.opacity = '0'; });
+window.addEventListener('resize', () => {
+  if (simResults) drawHistogram(simResults.stops || [], simResults.MAX, simResults.fp / simResults.NUM);
+});
+
+document.getElementById('runBtn').addEventListener('click', runSimulation);
+</script>
+</body>
+</html>
